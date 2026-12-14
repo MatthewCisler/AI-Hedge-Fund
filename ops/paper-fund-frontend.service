@@ -1,0 +1,21 @@
+[Unit]
+Description=Paper Hedge Fund production frontend
+After=paper-fund-backend.service
+Wants=paper-fund-backend.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/basementhedgefund/ai-hedge-fund/frontend
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+EnvironmentFile=%h/projects/basementhedgefund/ai-hedge-fund/frontend/.env.service
+ExecStart=%h/.local/bin/node node_modules/next/dist/bin/next start --hostname ${FRONTEND_HOST} --port 3000
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

@@ -25,6 +25,11 @@ class AIDecisionResponse(ORMModel):
     action_suggestion: str
     confidence_score: float
     explanation: str
+    provider: str = "legacy"
+    model_name: str | None = None
+    analysis_status: str = "completed"
+    failure_category: str | None = None
+    analysis_run_id: str | None = None
     input_snapshot: dict | None = None
     rules_result: dict | None = None
     created_at: datetime
@@ -43,6 +48,7 @@ class BenchmarkSnapshotResponse(ORMModel):
     portfolio_id: int
     benchmark_symbol: str
     snapshot_date: date
+    provenance: dict | None = None
     initial_value: float
     current_value: float
     daily_return_pct: float

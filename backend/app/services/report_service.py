@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.ai_decision import AIDecision
@@ -49,15 +49,17 @@ class ReportService:
         summary = {
             "initial_investment": initial,
             "current_portfolio_value": current_value,
-            "daily_return_pct": self._return_pct(current_value, previous_value),
+            "daily_return_pct": None,
+            "valuation_note": "Book value at last recorded executions, not a verified current market or previous-close valuation.",
             "total_return_pct": self._return_pct(current_value, initial),
             "cash_balance": float(portfolio.cash_balance),
             "benchmarks": {
                 item.benchmark_symbol: {
                     "current_value": item.current_value,
-                    "daily_return_pct": item.daily_return_pct,
+                    "daily_return_pct": None,
                     "total_return_pct": item.total_return_pct,
-                    "ai_beating": self._return_pct(current_value, initial) > item.total_return_pct,
+                    "ai_beating": item.provenance["portfolio_return_pct"] > item.total_return_pct,
+                    "provenance": item.provenance,
                 }
                 for item in benchmarks
             },
@@ -169,7 +171,7 @@ class ReportService:
         return list(
             db.scalars(
                 select(Trade)
-                .where(Trade.portfolio_id == portfolio_id)
+                .where(Trade.portfolio_id == portfolio_id, func.date(Trade.updated_at) == report_date)
                 .order_by(Trade.created_at.desc())
             ).all()
         )

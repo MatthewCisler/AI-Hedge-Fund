@@ -8,9 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.api import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
-from app.db.base import Base
-from app.db.session import engine
-import app.models  # noqa: F401
+from app.db.init_db import initialize_database
+from app.db.session import SessionLocal
 from app.jobs.scheduler import scheduler_service
 
 configure_logging()
@@ -18,12 +17,15 @@ configure_logging()
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    scheduler_service.start()
+    with SessionLocal() as db:
+        initialize_database(db)
+    if settings.scheduler_enabled:
+        scheduler_service.start()
     try:
         yield
     finally:
-        scheduler_service.shutdown()
+        if settings.scheduler_enabled:
+            scheduler_service.shutdown()
 
 
 app = FastAPI(
@@ -48,5 +50,5 @@ app.include_router(api_router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/health", tags=["health"])
-def healthcheck() -> dict[str, str]:
+async def healthcheck() -> dict[str, str]:
     return {"status": "ok", "mode": "paper-trading-only"}

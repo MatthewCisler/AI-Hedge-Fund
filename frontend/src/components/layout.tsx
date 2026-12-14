@@ -1,20 +1,16 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ReactNode } from "react";
+import { fetchSession } from "@/lib/api";
+import { LogoutButton } from "@/components/logout-button";
+import { PrimaryNavigation } from "@/components/navigation";
 
 type LayoutProps = {
   children: ReactNode;
 };
 
-const navItems = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/settings", label: "Rules" },
-  { href: "/trades", label: "Trades" },
-  { href: "/ai", label: "AI Decisions" },
-  { href: "/benchmarks", label: "Benchmarks" },
-  { href: "/reports", label: "Reports" },
-];
-
-export function AppLayout({ children }: LayoutProps) {
+export async function AppLayout({ children }: LayoutProps) {
+  const session = await fetchSession();
+  if (!session) redirect("/login");
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -25,13 +21,14 @@ export function AppLayout({ children }: LayoutProps) {
             Multi-user paper portfolios with local AI research and deterministic controls.
           </p>
         </div>
-        <nav>
-          {navItems.map((item) => (
-            <Link key={item.href} href={item.href} className="navLink">
-              {item.label}
-            </Link>
-          ))}
-        </nav>
+        <PrimaryNavigation />
+        <div className="sessionPanel">
+          <span className={`modePill ${session?.broker_mode === "alpaca-paper" ? "paper" : "demo"}`}>
+            {session?.broker_mode === "alpaca-paper" ? "Alpaca paper" : "Demo simulation"}
+          </span>
+          <small>{session?.full_name || session?.email || "Authenticated user"}</small>
+          <LogoutButton />
+        </div>
       </aside>
       <main className="content">{children}</main>
     </div>

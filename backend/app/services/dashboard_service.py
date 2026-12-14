@@ -56,7 +56,7 @@ class DashboardService:
             db.scalars(
                 select(BenchmarkSnapshot)
                 .join_from(BenchmarkSnapshot, BenchmarkSnapshot.portfolio)
-                .where(BenchmarkSnapshot.portfolio.has(user_id=user_id))
+                .where(BenchmarkSnapshot.portfolio.has(user_id=user_id), BenchmarkSnapshot.provenance.is_not(None))
                 .order_by(BenchmarkSnapshot.snapshot_date.desc(), BenchmarkSnapshot.benchmark_symbol)
                 .limit(20)
             ).all()
