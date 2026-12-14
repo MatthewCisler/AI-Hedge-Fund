@@ -12,17 +12,18 @@ import {
   UserSession,
   SystemStatus,
 } from "@/lib/types";
+import { BACKEND_API_BASE_URL } from "@/lib/backend-url";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
 export const SESSION_COOKIE = "paper_fund_session";
 
 async function apiFetch<T>(path: string): Promise<T | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await fetch(`${BACKEND_API_BASE_URL}${path}`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
+      signal: AbortSignal.timeout(15000),
     });
     return response.ok ? ((await response.json()) as T) : null;
   } catch {

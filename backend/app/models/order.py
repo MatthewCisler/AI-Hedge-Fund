@@ -13,6 +13,16 @@ ORDER_STATUSES = ("queued", "submitted", "filled", "canceled", "rejected")
 ORDER_TYPES = ("market",)
 
 
+class OrderRequest(TimestampMixin, Base):
+    """Durable receipt prevents duplicate submission, including after network timeouts."""
+    __tablename__ = "order_requests"
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    payload: Mapped[dict] = mapped_column(JSON)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+    queued_trade_id: Mapped[int | None] = mapped_column(ForeignKey("queued_trades.id", ondelete="SET NULL"), nullable=True)
+
+
 class Order(TimestampMixin, Base):
     __tablename__ = "orders"
 
@@ -29,6 +39,9 @@ class Order(TimestampMixin, Base):
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     ai_decision_id: Mapped[int | None] = mapped_column(ForeignKey("ai_decisions.id"), nullable=True, index=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=True)
+    client_order_id: Mapped[str | None] = mapped_column(String(48), unique=True, nullable=True)
+    accounted_quantity: Mapped[float] = mapped_column(Float, default=0)
+    accounted_notional: Mapped[float] = mapped_column(Float, default=0)
     filled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     portfolio = relationship("Portfolio", back_populates="orders")
@@ -62,6 +75,7 @@ class QueuedTrade(TimestampMixin, Base):
     quantity: Mapped[float] = mapped_column(Float)
     reason: Mapped[str] = mapped_column(Text)
     execute_on_market_open: Mapped[bool] = mapped_column(default=True)
+    execution_mode: Mapped[str] = mapped_column(String(30), default="legacy")
     ai_decision_id: Mapped[int | None] = mapped_column(ForeignKey("ai_decisions.id"), nullable=True)
 
     portfolio = relationship("Portfolio", back_populates="queued_trades")

@@ -60,16 +60,18 @@ Implemented:
 - Ollama-backed AI analysis with JSON-Schema output, strict validation, categorized failures, provider metadata, and deduplicated non-actionable fallback
 - RSS news ingestion that stores source, headline, URL, timestamp, summary, and inferred tickers
 - Alpaca paper-trading abstraction that refuses non-paper trading endpoints
-- Alpaca paper-order polling that records broker status and applies positions only after confirmed fills
+- Alpaca paper-order polling with idempotent incremental partial-fill accounting and durable confirmation IDs
 - Deterministic rules engine for cash, max position size, liquidity, daily trade count, ticker cooldown, ETF permission, and market-hours queueing
 - APScheduler jobs for intraday analysis, evening scans, market-open queued orders, and daily reports at about 3:10 PM Central
 - Next.js dashboard, portfolio management, portfolio tuning, rules, trades, AI decisions, benchmark comparison, and reports pages
 - End-to-end browser workflow from registration through user-confirmed paper-order submission
+- Guided three-step portfolio onboarding with per-step validation, strategy defaults, deterministic-rule review, and recoverable API errors
+- New portfolios start entirely in cash with zero positions, orders, queued trades, executions, AI decisions, or synthetic performance
 - Two-stage AI execution preview: deterministic rule approval followed by explicit paper-order confirmation
 - Central-time AI decision timestamps, model/run metadata, and AI/order history linkage
 - AI, Alpaca paper broker, market, and portfolio status indicators
 - HttpOnly browser session cookie, protected application routes, logout, and authenticated API proxy
-- Local database initializer with demo user, portfolio, positions, news, AI decision, and benchmarks
+- Local database initializer with demo fixtures; legacy synthetic benchmark rows are retained but excluded from comparisons
 - Manual local job endpoints for intraday analysis, evening scans, queued orders, and reports
 - Built-in backend smoke tests using `unittest` and in-process ASGI requests
 
@@ -78,7 +80,8 @@ Still intentionally incomplete:
 - Alembic migrations for production-grade schema upgrades
 - Full charting-library integration
 - Market calendar holiday awareness
-- Partial-fill accounting before an order reaches its final filled state
+- External Alpaca acceptance testing with user-approved paper orders
+- Broker cancel/replace controls and dividend/corporate-action accounting
 
 ## Assumptions
 
@@ -185,7 +188,8 @@ npm install
 2. Set the API base URL:
 
 ```bash
-echo 'NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api/v1' > .env.local
+cp .env.example .env.local
+# For an existing file, edit BACKEND_API_BASE_URL and SESSION_COOKIE_SECURE in place.
 ```
 
 3. Start the frontend:
@@ -236,23 +240,26 @@ Backend:
 ```bash
 cd backend
 source .venv/bin/activate
-PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+PYTHONPATH=. uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
 ```
 
 Frontend:
 
 ```bash
 cd frontend
-echo 'NEXT_PUBLIC_API_BASE_URL=http://YOUR_LAN_IP:8000/api/v1' > .env.local
-npm run dev -- --hostname 0.0.0.0 --port 3000
+cp .env.example .env.local
+# For an existing file, edit BACKEND_API_BASE_URL and SESSION_COOKIE_SECURE in place.
+npm run dev -- --hostname YOUR_PRIVATE_HOST_IP --port 3000
 ```
 
 Then open `http://YOUR_LAN_IP:3000/dashboard` from another device on the same network.
+The backend URL is server-only: remote browsers use the Next.js same-origin proxy and do not need direct access to port 8001.
 
 ## Portfolio management
 
 - Use `/dashboard` to switch into a portfolio from the selector.
-- Use `/portfolios` to view and create paper portfolios belonging to the authenticated account.
+- Use `/portfolios` as the portfolio hub and to create paper portfolios through the Basics, Strategy, and Rules & review steps.
+- Portfolio creation submits only from the final review step and opens the new all-cash portfolio directly after success.
 - Portfolio cards show risk profile, initial paper investment, current value, daily gain/loss, total return, benchmark comparison when available, and active/paused status.
 - Use `/portfolios/{id}` for holdings, allocation bars, queued trades, recent trades, AI decisions with reasoning, benchmark performance, matching news, latest report link, and action buttons.
 - Use `/portfolios/{id}/settings` or the Tuning section on the detail page to edit risk profile, trade limits, cash reserve, concentration, ticker allow/block lists, ETF permission, after-hours scanning, queueing behavior, aggressiveness, and active/paused state.
@@ -265,16 +272,16 @@ The app works without real Alpaca credentials or Ollama running.
 
 - Missing Alpaca credentials keep the app in local paper/demo mode.
 - Missing Ollama produces deterministic fallback AI suggestions and a backend warning.
-- Demo seed data includes a user, a balanced paper portfolio, positions, news, an AI decision, reports, and benchmark snapshots.
+- Demo seed fixtures include a user, a balanced portfolio, sample positions, news, and an AI decision. Newly created user portfolios always start entirely in cash. Legacy fixtures are educational examples, not broker results.
 - Portfolio action buttons return useful demo results and never submit live trades.
 
 Buttons that benefit from real services:
 
 - `Run AI analysis now`: uses Ollama when available; otherwise fallback suggestions.
-- `Generate daily report now`: works locally and includes demo benchmark/news data when live feeds are unavailable.
-- `Rebalance now`: currently queues a demo paper trade for next open.
+- `Generate daily report now`: reports stored holdings and executions with provenance; unavailable performance stays unavailable.
+- `Review a paper trade`: opens the normal rules-and-confirmation workflow. The legacy direct rebalance queue endpoint is disabled.
 - `Pause portfolio`, `Resume portfolio`, and `Clear queued trades`: work locally.
-- Benchmark refresh uses local/mock-compatible benchmark logic when live market data is unavailable.
+- Benchmark refresh requires fresh broker quotes. Demo mode never fabricates benchmark returns.
 
 ## Smoke tests
 
@@ -283,8 +290,7 @@ Run backend smoke checks:
 ```bash
 cd backend
 source .venv/bin/activate
-PYTHONPATH=. python scripts/smoke_backend.py
-PYTHONPATH=. python -m unittest discover -s tests
+.venv/bin/python scripts/check_backend.py
 ```
 
 Run compile and frontend build checks:
@@ -295,8 +301,15 @@ source .venv/bin/activate
 python -m compileall app scripts tests
 
 cd ../frontend
+npm run lint
+npm run typecheck
 npm run build
+# Install Playwright Chromium and its OS dependencies before the first UI run.
+npx playwright install chromium
+npm run test:e2e
 ```
+
+`check_backend.py` initializes a disposable SQLite database twice, runs the entire unittest suite, and runs smoke checks. It overrides broker credentials and external feeds, so it never trades or modifies your real portfolios. Browser tests also use a disposable database and ports 8011/3011. Do not run browser dev tests while production uses the same checkout: both use `.next`.
 
 ## Manual local actions
 
@@ -312,17 +325,17 @@ Authenticate before making direct API calls. For example:
 ```bash
 curl -X POST -H 'Content-Type: application/json' \
   -d '{"email":"demo@example.com","password":"demo-password"}' \
-  http://localhost:8000/api/v1/auth/login
+  http://127.0.0.1:8001/api/v1/auth/login
 
 # Copy access_token from the response, then:
-curl -H 'Authorization: Bearer YOUR_ACCESS_TOKEN' http://localhost:8000/api/v1/dashboard
+curl -H 'Authorization: Bearer YOUR_ACCESS_TOKEN' http://127.0.0.1:8001/api/v1/dashboard
 curl -X POST -H 'Authorization: Bearer YOUR_ACCESS_TOKEN' \
-  'http://localhost:8000/api/v1/ai/analyze?portfolio_id=1'
+  'http://127.0.0.1:8001/api/v1/ai/analyze?portfolio_id=1'
 ```
 
 ## Home server deployment notes
 
-- Use Docker Compose or systemd services for FastAPI, PostgreSQL, Redis, and the frontend.
+- Follow [the user-service runbook](ops/README.md) for the private home-server deployment on backend 8001 and frontend 3000. Port 8000 is reserved for Portainer.
 - Put the app behind a reverse proxy like Nginx, Caddy, or Traefik.
 - Use HTTPS even on a private network if remote access is possible.
 - Restrict access with VPN, Tailscale, or firewall rules if hosted at home.
@@ -330,10 +343,26 @@ curl -X POST -H 'Authorization: Bearer YOUR_ACCESS_TOKEN' \
 - Keep `ALPACA_BASE_URL` set to `https://paper-api.alpaca.markets`; the broker adapter refuses live endpoints.
 - Add backup and log-rotation policies before storing meaningful historical data.
 
+## Stabilized execution and data semantics
+
+Every submitted order requires a UUID `idempotency_key`. Reuse the same key and identical payload after a network error. The server stores the confirmation before contacting Alpaca, sends a stable `client_order_id`, and reconciles uncertain submissions by that ID. It does not blindly retry submissions. Queued orders reserve cash/shares, retain their AI linkage and broker mode, and are revalidated at execution. Legacy queues and confirmations from a different broker mode require a new user review. Use one backend process as documented in the service runbook.
+
+Partial fills use the difference between the latest cumulative executed quantity/notional and the amount already accounted. Repeated and older events do not reapply cash or positions. A trade row represents the cumulative executed portion, including canceled orders with partial fills. Missing fill prices keep an order pending for reconciliation. A real broker failure never becomes a local simulated fill.
+
+To enable Alpaca paper mode, set `ALPACA_API_KEY`, `ALPACA_API_SECRET`, and `ALPACA_OWNER_USER_ID` in the private backend environment. Keep `ALPACA_BASE_URL=https://paper-api.alpaca.markets` and `ALPACA_DATA_URL=https://data.alpaca.markets`. Only that authenticated owner may use the shared paper brokerage account. Other users retain isolated portfolio access. Verify the account in Rules, prepare a small proposal, review the rules, and explicitly confirm the exact order before submitting it. No broker order was submitted during automated validation.
+
+Sector metadata is incomplete in this MVP. Unclassified holdings share one conservative concentration bucket, and pending buys reserve concentration capacity. When ETFs are disabled, uncertain asset classifications fail closed. Market scheduling still approximates weekdays and hours; exchange holidays and early closes remain a follow-up.
+
+AI records retain model/provider, creation time, rationale, news sources, market quotes and their timestamps, and rule outcomes. Execution stores a copy of the linked recommendation and rule preview. Demo quotes are labeled `demo`; unavailable/stale broker quotes do not become invented market evidence. Portfolio values currently reflect recorded execution marks, not continuously refreshed live valuations. Daily return is unavailable where a reliable prior-close valuation is absent.
+
+Benchmark comparison starts at the first synchronized real quote observation, **not** portfolio creation. For a single benchmark, return is `(latest price / baseline price - 1) × 100`; 60/40 uses `0.6 × SPY price ratio + 0.4 × BND price ratio - 1`. Portfolio comparison uses cash plus holdings at the same observation, divided by its value at that shared baseline. All quote timestamps must be on the current UTC date and within one minute of each other, with none older than 15 minutes. The UI shows observation dates; stale or missing refreshes retain only the last dated observation. These are price returns without dividend or fee adjustments. Legacy synthetic benchmarks are retained for audit but excluded from current results.
+
+NumPy is pinned to 2.2.6 because newer 2.4.4 binaries previously failed on this CPU. Next.js was updated within major version 15 and React within 19.1 to address the installed critical security advisory. See the [Next.js security notice](https://nextjs.org/blog/security-update-2025-12-11). Remaining dependency audit findings are recorded in the takeout report; no major framework upgrade was performed.
+
 ## Suggested next steps
 
 1. Add Alembic migrations for production database upgrades.
-2. Add incremental partial-fill accounting and broker-side cancel/replace controls.
+2. Validate a specifically approved Alpaca paper order, then add broker-side cancel/replace controls.
 3. Add a real market calendar and holiday-aware scheduler.
 4. Add richer charts and historical performance curves.
 

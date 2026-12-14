@@ -1,10 +1,12 @@
 """Scheduled job stubs."""
 
 import logging
+from uuid import uuid5, NAMESPACE_URL
 
 from sqlalchemy import select
 
 from app.db.session import SessionLocal
+from app.core.config import settings
 from app.models.order import QueuedTrade
 from app.models.portfolio import Portfolio
 from app.schemas.trade import OrderCreate
@@ -20,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 def run_intraday_analysis(*, force: bool = False, user_id: int | None = None) -> dict:
     logger.info("Running intraday analysis cycle.")
+    if not force and not settings.scheduled_ai_enabled:
+        return {"status": "skipped", "reason": "scheduled_ai_disabled", "portfolios": 0}
     if not force and not market_schedule_service.is_market_open():
         return {"status": "skipped", "reason": "market_closed", "portfolios": 0}
     analyzed = 0
@@ -77,18 +81,21 @@ def execute_queued_market_open_orders(*, force: bool = False, user_id: int | Non
                     ticker=item.ticker,
                     side=item.side,
                     quantity=item.quantity,
+                    ai_decision_id=item.ai_decision_id,
+                    idempotency_key=uuid5(NAMESPACE_URL, f"paper-queue:{item.id}:{item.created_at}"),
                 )
-                trade_service.create_order(db, item.portfolio.user_id, order)
+                trade_service.create_order(db, item.portfolio.user_id, order, queued_id=item.id)
                 db.delete(item)
                 db.commit()
                 executed += 1
             except Exception as exc:
+                db.rollback()
                 failed += 1
                 logger.warning("Queued trade %s failed: %s", item.id, exc)
     return {"status": "ok", "orders": executed, "failed": failed}
 
 
 def synchronize_broker_orders(*, user_id: int | None = None) -> dict:
-    """Poll pending Alpaca paper orders and apply only confirmed complete fills."""
+    """Poll pending Alpaca paper orders and apply confirmed cumulative partial and complete fills."""
     with SessionLocal() as db:
         return {"status": "ok", **trade_service.synchronize_orders(db, user_id=user_id)}

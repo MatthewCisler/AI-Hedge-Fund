@@ -23,14 +23,14 @@ router = APIRouter()
 
 
 @router.get("", response_model=list[PortfolioSummary])
-async def list_portfolios(
+def list_portfolios(
     db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)
 ) -> list[PortfolioSummary]:
     return portfolio_service.list_for_user(db, user_id)
 
 
 @router.post("", response_model=PortfolioDetail, status_code=status.HTTP_201_CREATED)
-async def create_portfolio(
+def create_portfolio(
     payload: PortfolioCreate,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -39,7 +39,7 @@ async def create_portfolio(
 
 
 @router.get("/{portfolio_id}", response_model=PortfolioDetail)
-async def get_portfolio(
+def get_portfolio(
     portfolio_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -51,7 +51,7 @@ async def get_portfolio(
 
 
 @router.patch("/{portfolio_id}", response_model=PortfolioDetail)
-async def update_portfolio(
+def update_portfolio(
     portfolio_id: int,
     payload: PortfolioUpdate,
     db: Session = Depends(get_db),
@@ -64,7 +64,7 @@ async def update_portfolio(
 
 
 @router.get("/{portfolio_id}/rules", response_model=PortfolioRuleResponse)
-async def get_rules(
+def get_rules(
     portfolio_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -76,7 +76,7 @@ async def get_rules(
 
 
 @router.patch("/{portfolio_id}/rules", response_model=PortfolioRuleResponse)
-async def patch_rules(
+def patch_rules(
     portfolio_id: int,
     payload: PortfolioRuleUpdate,
     db: Session = Depends(get_db),
@@ -85,11 +85,12 @@ async def patch_rules(
     try:
         return portfolio_service.update_rules(db, user_id, portfolio_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        code = status.HTTP_404_NOT_FOUND if "not found" in str(exc).lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
 
 
 @router.put("/{portfolio_id}/rules", response_model=PortfolioRuleResponse)
-async def update_rules(
+def update_rules(
     portfolio_id: int,
     payload: PortfolioRuleUpdate,
     db: Session = Depends(get_db),
@@ -98,11 +99,12 @@ async def update_rules(
     try:
         return portfolio_service.update_rules(db, user_id, portfolio_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        code = status.HTTP_404_NOT_FOUND if "not found" in str(exc).lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
 
 
 @router.post("/{portfolio_id}/run-analysis", response_model=PortfolioActionResponse)
-async def run_portfolio_analysis(
+def run_portfolio_analysis(
     portfolio_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -123,7 +125,7 @@ async def run_portfolio_analysis(
 
 
 @router.post("/{portfolio_id}/rebalance", response_model=PortfolioActionResponse)
-async def rebalance_portfolio(
+def rebalance_portfolio(
     portfolio_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -131,7 +133,7 @@ async def rebalance_portfolio(
     try:
         trade = portfolio_service.queue_demo_rebalance(db, user_id, portfolio_id)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return PortfolioActionResponse(
         status="queued",
         message="Demo rebalance queued for next market open. No live trade was submitted.",
@@ -140,7 +142,7 @@ async def rebalance_portfolio(
 
 
 @router.post("/{portfolio_id}/generate-report", response_model=PortfolioActionResponse)
-async def generate_portfolio_report(
+def generate_portfolio_report(
     portfolio_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -157,7 +159,7 @@ async def generate_portfolio_report(
 
 
 @router.post("/{portfolio_id}/pause", response_model=PortfolioActionResponse)
-async def pause_portfolio(
+def pause_portfolio(
     portfolio_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -170,7 +172,7 @@ async def pause_portfolio(
 
 
 @router.post("/{portfolio_id}/resume", response_model=PortfolioActionResponse)
-async def resume_portfolio(
+def resume_portfolio(
     portfolio_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -183,7 +185,7 @@ async def resume_portfolio(
 
 
 @router.delete("/{portfolio_id}/queued-trades", response_model=PortfolioActionResponse)
-async def clear_queued_trades(
+def clear_queued_trades(
     portfolio_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -196,7 +198,7 @@ async def clear_queued_trades(
 
 
 @router.get("/{portfolio_id}/benchmarks", response_model=list[BenchmarkSnapshotResponse])
-async def list_benchmarks(
+def list_benchmarks(
     portfolio_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -208,7 +210,7 @@ async def list_benchmarks(
 
 
 @router.post("/{portfolio_id}/benchmarks/refresh", response_model=list[BenchmarkSnapshotResponse])
-async def refresh_benchmarks(
+def refresh_benchmarks(
     portfolio_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),

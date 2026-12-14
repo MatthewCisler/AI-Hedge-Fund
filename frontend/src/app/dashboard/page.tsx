@@ -7,9 +7,7 @@ import { formatChicagoTimestamp } from "@/lib/format";
 export default async function DashboardPage() {
   const [dashboard, systemStatus] = await Promise.all([fetchDashboard(), fetchSystemStatus()]);
   const firstPortfolio = dashboard?.portfolios[0];
-  const spy = dashboard?.benchmarks.find((item) => item.benchmark_symbol === "SPY");
-  const qqq = dashboard?.benchmarks.find((item) => item.benchmark_symbol === "QQQ");
-  const dia = dashboard?.benchmarks.find((item) => item.benchmark_symbol === "DIA");
+  const benchmark = dashboard?.benchmarks.find(item => item.portfolio_id === firstPortfolio?.id && item.benchmark_symbol === firstPortfolio?.benchmark_symbol && item.provenance);
   const totalReturn = firstPortfolio
     ? ((firstPortfolio.current_value - firstPortfolio.initial_investment) / firstPortfolio.initial_investment) * 100
     : 0;
@@ -20,7 +18,7 @@ export default async function DashboardPage() {
         <div>
           <p className="eyebrow">Dashboard</p>
           <h1>Portfolio command center</h1>
-          <p className="muted">Demo Mode is used automatically when live market or AI services are unavailable.</p>
+          <p className="muted">Balances reflect recorded paper executions. Check provider status and observation dates before using research or performance figures.</p>
         </div>
         <PortfolioSwitcher portfolios={dashboard?.portfolios ?? []} selectedId={firstPortfolio?.id} />
       </div>
@@ -67,22 +65,25 @@ export default async function DashboardPage() {
           </div>
         </SectionCard>
 
-        <SectionCard title="Benchmark comparison" subtitle="AI portfolio versus SPY, QQQ, DIA, and 60/40">
+        <SectionCard title="Benchmark comparison" subtitle="Selected portfolio and benchmark over the same recorded period">
           <div className="metricGrid">
-            {[spy, qqq, dia, ...(dashboard?.benchmarks.filter((item) => item.benchmark_symbol === "60_40") ?? [])].map(
+            {[benchmark].map(
               (benchmark) =>
                 benchmark ? (
                   <div key={benchmark.id} className="metricTile">
                     <span>{benchmark.benchmark_symbol}</span>
+                    <p className="muted">{benchmark.provenance ? `${formatChicagoTimestamp(benchmark.provenance.start_at)} → ${formatChicagoTimestamp(benchmark.provenance.end_at)}` : "Unavailable"}</p>
                     <strong>{benchmark.total_return_pct.toFixed(2)}%</strong>
-                    <p className={totalReturn > benchmark.total_return_pct ? "positiveText" : "negativeText"}>
-                      {totalReturn > benchmark.total_return_pct ? "AI ahead" : "AI behind"}
+                    <p className={(benchmark.provenance?.portfolio_return_pct ?? 0) > benchmark.total_return_pct ? "positiveText" : "negativeText"}>
+                      {(benchmark.provenance?.portfolio_return_pct ?? 0) > benchmark.total_return_pct ? "Portfolio ahead" : "Portfolio behind"}
                     </p>
                   </div>
                 ) : null,
             )}
           </div>
         </SectionCard>
+
+        {!benchmark ? <p className="emptyState">Benchmark unavailable: synchronized broker observations have not been recorded.</p> : null}
 
         <SectionCard title="Queued trades" subtitle="After-hours ideas waiting for next open">
           <div className="list">

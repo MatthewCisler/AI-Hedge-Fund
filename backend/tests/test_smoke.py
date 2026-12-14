@@ -1,6 +1,8 @@
 """Minimal backend route and core service tests."""
 
 import unittest
+import asyncio
+from threading import Event
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -17,7 +19,7 @@ from app.services.trade_service import trade_service
 from app.schemas.trade import OrderCreate
 from app.models.order import Order, QueuedTrade, Trade
 from app.models.ai_decision import AIDecision
-from app.models.portfolio import Portfolio
+from app.models.portfolio import Portfolio, Position
 from app.models.user import User
 from app.core.security import hash_password
 
@@ -36,6 +38,23 @@ class BackendSmokeTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self) -> None:
         await self.client.aclose()
+
+    async def test_slow_provider_does_not_block_health_requests(self) -> None:
+        entered, release = Event(), Event()
+        def slow_status():
+            entered.set()
+            release.wait(3)
+            return {"status": "online"}
+        with patch("app.api.v1.endpoints.ai.ai_service.status", side_effect=slow_status):
+            pending = asyncio.create_task(self.client.get("/api/v1/ai/status", headers=self.headers))
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 2))
+                self.assertFalse(pending.done())
+                health = await asyncio.wait_for(self.client.get("/health"), .5)
+                self.assertEqual(health.status_code, 200)
+            finally:
+                release.set()
+                await pending
 
     async def test_core_get_routes(self) -> None:
         for path in [
@@ -90,6 +109,10 @@ class BackendSmokeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(listing.json(), [])
         forbidden_lookup = await self.client.get("/api/v1/portfolios/1", headers=other_headers)
         self.assertEqual(forbidden_lookup.status_code, 404)
+        forbidden_update = await self.client.patch(
+            "/api/v1/portfolios/1/rules", headers=other_headers, json={"cash_reserve_pct": 99}
+        )
+        self.assertEqual(forbidden_update.status_code, 404)
 
     async def test_register_login_and_session_flow(self) -> None:
         email = "auth-flow@example.com"
@@ -148,7 +171,7 @@ class BackendSmokeTests(unittest.IsolatedAsyncioTestCase):
         rejected = await self.client.post(
             "/api/v1/trades/orders",
             headers=headers,
-            json={"portfolio_id": portfolio_id, "ticker": "GME", "side": "buy", "quantity": 1},
+            json={"idempotency_key": str(uuid4()), "portfolio_id": portfolio_id, "ticker": "GME", "side": "buy", "quantity": 1},
         )
         self.assertEqual(rejected.status_code, 400)
         self.assertIn("blocked", rejected.json()["detail"].lower())
@@ -157,11 +180,89 @@ class BackendSmokeTests(unittest.IsolatedAsyncioTestCase):
         submitted = await self.client.post(
             "/api/v1/trades/orders",
             headers=headers,
-            json={"portfolio_id": portfolio_id, "ticker": workflow_ticker, "side": "buy", "quantity": 1},
+            json={"idempotency_key": str(uuid4()), "portfolio_id": portfolio_id, "ticker": workflow_ticker, "side": "buy", "quantity": 1},
         )
         self.assertEqual(submitted.status_code, 201, submitted.text)
         activity = await self.client.get("/api/v1/trades", headers=headers)
         self.assertEqual(activity.status_code, 200)
+
+    async def test_portfolio_onboarding_contract(self) -> None:
+        email = f"onboarding-{uuid4().hex}@example.com"
+        registration = await self.client.post(
+            "/api/v1/auth/register",
+            json={"email": email, "password": "strong-password", "full_name": "Onboarding Test"},
+        )
+        self.assertEqual(registration.status_code, 200, registration.text)
+        headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+
+        default_created = await self.client.post(
+            "/api/v1/portfolios",
+            headers=headers,
+            json={"name": "  Cash Start  ", "initial_investment": 25000, "risk_profile": "balanced"},
+        )
+        self.assertEqual(default_created.status_code, 201, default_created.text)
+        first = default_created.json()
+        self.assertEqual(first["name"], "Cash Start")
+        self.assertEqual(first["cash_balance"], 25000)
+        self.assertEqual(first["current_value"], 25000)
+        self.assertEqual(first["total_return_pct"], 0)
+        self.assertEqual(first["daily_gain_loss"], 0)
+        for collection in ("positions", "queued_trades", "trades", "ai_decisions"):
+            self.assertEqual(first[collection], [], collection)
+
+        custom_created = await self.client.post(
+            "/api/v1/portfolios",
+            headers=headers,
+            json={
+                "name": "Custom Rules",
+                "initial_investment": 50000,
+                "risk_profile": "custom",
+                "benchmark_symbol": "QQQ",
+                "rules": {"max_position_size_pct": 14, "allowed_tickers": [" spy ", "SPY", "msft"]},
+            },
+        )
+        self.assertEqual(custom_created.status_code, 201, custom_created.text)
+        second = custom_created.json()
+        self.assertEqual(second["rules"]["max_position_size_pct"], 14)
+        self.assertEqual(second["rules"]["allowed_tickers"], ["SPY", "MSFT"])
+        self.assertEqual(second["rules"]["max_daily_trades"], 3)
+
+        listing = await self.client.get("/api/v1/portfolios", headers=headers)
+        self.assertEqual(len(listing.json()), 2)
+
+        partial = await self.client.patch(
+            f"/api/v1/portfolios/{second['id']}/rules", headers=headers, json={"cash_reserve_pct": 9}
+        )
+        self.assertEqual(partial.status_code, 200, partial.text)
+        self.assertEqual(partial.json()["cash_reserve_pct"], 9)
+        self.assertEqual(partial.json()["max_position_size_pct"], 14)
+        self.assertEqual(partial.json()["allowed_tickers"], ["SPY", "MSFT"])
+        invalid_partial = await self.client.patch(
+            f"/api/v1/portfolios/{second['id']}/rules", headers=headers, json={"blocked_tickers": ["SPY"]}
+        )
+        self.assertEqual(invalid_partial.status_code, 400, invalid_partial.text)
+        preserved = await self.client.get(f"/api/v1/portfolios/{second['id']}/rules", headers=headers)
+        self.assertEqual(preserved.json()["blocked_tickers"], [])
+
+        with SessionLocal() as db:
+            portfolio_ids = [first["id"], second["id"]]
+            self.assertEqual(db.scalar(select(func.count(Position.id)).where(Position.portfolio_id.in_(portfolio_ids))), 0)
+            self.assertEqual(db.scalar(select(func.count(Order.id)).where(Order.portfolio_id.in_(portfolio_ids))), 0)
+            self.assertEqual(db.scalar(select(func.count(QueuedTrade.id)).where(QueuedTrade.portfolio_id.in_(portfolio_ids))), 0)
+            self.assertEqual(db.scalar(select(func.count(Trade.id)).where(Trade.portfolio_id.in_(portfolio_ids))), 0)
+            self.assertEqual(db.scalar(select(func.count(AIDecision.id)).where(AIDecision.portfolio_id.in_(portfolio_ids))), 0)
+
+    async def test_portfolio_onboarding_rejects_invalid_values(self) -> None:
+        cases = [
+            {"name": "Invalid cash", "initial_investment": 0, "risk_profile": "balanced"},
+            {"name": "Invalid risk", "initial_investment": 1000, "risk_profile": "extreme"},
+            {"name": "Invalid rule", "initial_investment": 1000, "risk_profile": "balanced", "rules": {"cash_reserve_pct": 101}},
+            {"name": "Overlap", "initial_investment": 1000, "risk_profile": "balanced", "rules": {"allowed_tickers": ["SPY"], "blocked_tickers": ["spy"]}},
+        ]
+        for payload in cases:
+            with self.subTest(payload=payload):
+                response = await self.client.post("/api/v1/portfolios", headers=self.headers, json=payload)
+                self.assertEqual(response.status_code, 422, response.text)
 
     async def test_ai_decision_preflight_does_not_execute_and_links_confirmed_paper_action(self) -> None:
         ticker = f"A{uuid4().hex[:7].upper()}"
@@ -179,7 +280,7 @@ class BackendSmokeTests(unittest.IsolatedAsyncioTestCase):
             decision_id = decision.id
             orders_before = db.scalar(select(func.count(Order.id))) or 0
 
-        payload = {"portfolio_id": 1, "ticker": ticker, "side": "buy", "quantity": 1, "ai_decision_id": decision_id}
+        payload = {"idempotency_key": str(uuid4()), "portfolio_id": 1, "ticker": ticker, "side": "buy", "quantity": 1, "ai_decision_id": decision_id}
         preview = await self.client.post("/api/v1/trades/orders/validate", headers=self.headers, json=payload)
         self.assertEqual(preview.status_code, 200, preview.text)
         self.assertTrue(preview.json()["approved"])

@@ -1,29 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE } from "@/lib/api";
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
+import { BACKEND_API_BASE_URL } from "@/lib/backend-url";
 
 export async function POST(request: NextRequest) {
-  const body = await request.json();
+  const origin = request.headers.get("origin");
+  if (origin && new URL(origin).host !== request.headers.get("host"))
+    return NextResponse.json({ detail: "Cross-origin request rejected." }, { status: 403 });
+  const body = await request.json().catch(() => null);
+  if (!body) return NextResponse.json({ detail: "Invalid authentication request." }, { status: 400 });
   const action = body.action === "register" ? "register" : "login";
-  const response = await fetch(`${API_BASE_URL}/auth/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body.payload),
-    cache: "no-store",
-  });
-  const data = await response.json().catch(() => ({ detail: "Authentication failed." }));
-  const nextResponse = NextResponse.json(data, { status: response.status });
-  if (response.ok && data.access_token) {
-    nextResponse.cookies.set(SESSION_COOKIE, data.access_token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: 60 * 60 * 24,
+  try {
+    const response = await fetch(`${BACKEND_API_BASE_URL}/auth/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body.payload),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
     });
+    const data = await response.json().catch(() => ({ detail: "Authentication service returned an invalid response." }));
+    const browserPayload = response.ok && data.access_token ? { status: "authenticated" } : { detail: data.detail ?? "Authentication failed." };
+    const nextResponse = NextResponse.json(browserPayload, { status: response.status });
+    if (response.ok && data.access_token) {
+      nextResponse.cookies.set(SESSION_COOKIE, data.access_token, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.SESSION_COOKIE_SECURE !== "false",
+        path: "/",
+        maxAge: 60 * 60 * 24,
+      });
+    }
+    return nextResponse;
+  } catch {
+    return NextResponse.json(
+      { detail: "The authentication service is unavailable. Check that the backend is running and try again." },
+      { status: 503 },
+    );
   }
-  return nextResponse;
 }
 
 export async function DELETE() {

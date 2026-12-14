@@ -1,7 +1,7 @@
 """Deterministic trade validation."""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from app.services.market_schedule import market_schedule_service
 
@@ -48,8 +48,8 @@ class RulesEngineService:
         if average_volume < getattr(rules, "minimum_liquidity_volume", 0):
             reasons.append("Liquidity rule failed.")
 
-        if asset_type == "etf" and not getattr(rules, "etf_allowed", True):
-            reasons.append("ETF trades are disabled for this portfolio.")
+        if asset_type != "stock" and not getattr(rules, "etf_allowed", True):
+            reasons.append("ETF trades are disabled and the asset must be positively classified as a stock.")
 
         if daily_trade_count >= getattr(rules, "max_daily_trades", 0):
             reasons.append("Maximum daily trade count reached.")
@@ -59,7 +59,7 @@ class RulesEngineService:
             getattr(portfolio, "initial_investment", 0)
         )
         max_position_value = portfolio_value * (getattr(rules, "max_position_size_pct", 0) / 100)
-        if existing_position_value + projected_trade_value > max_position_value:
+        if side == "buy" and existing_position_value + projected_trade_value > max_position_value:
             reasons.append("Max position size exceeded.")
 
         if side == "buy" and projected_trade_value > float(getattr(portfolio, "cash_balance", 0)):
@@ -72,7 +72,7 @@ class RulesEngineService:
         return RuleValidationResult(approved=approved, queue_for_next_open=queue_for_next_open, reasons=reasons)
 
     def cooldown_cutoff(self, minutes: int) -> datetime:
-        return market_schedule_service.now_ct() - timedelta(minutes=minutes)
+        return (market_schedule_service.now_ct() - timedelta(minutes=minutes)).astimezone(timezone.utc)
 
 
 rules_engine_service = RulesEngineService()

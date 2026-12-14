@@ -13,20 +13,20 @@ router = APIRouter()
 
 
 @router.get("/status")
-async def ai_status(_: int = Depends(get_current_user_id)) -> dict:
+def ai_status(_: int = Depends(get_current_user_id)) -> dict:
     """Return a safe operational status without running analysis."""
     return ai_service.status()
 
 
 @router.get("/decisions", response_model=list[AIDecisionResponse])
-async def list_ai_decisions(
+def list_ai_decisions(
     db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)
 ) -> list[AIDecisionResponse]:
     return ai_decision_service.list_for_user(db, user_id)
 
 
 @router.post("/analyze", response_model=list[AIDecisionResponse], status_code=status.HTTP_201_CREATED)
-async def run_ai_analysis(
+def run_ai_analysis(
     portfolio_id: int = Query(...),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -41,7 +41,7 @@ async def run_ai_analysis(
 
 
 @router.post("/debug-sample")
-async def debug_sample_analysis(_: int = Depends(get_current_user_id)) -> dict:
+def debug_sample_analysis(_: int = Depends(get_current_user_id)) -> dict:
     """Exercise the local AI adapter with deterministic sample context."""
     result = ai_service.analyze(
         portfolio_state={

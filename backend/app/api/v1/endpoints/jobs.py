@@ -14,7 +14,7 @@ router = APIRouter()
 
 
 @router.post("/intraday-analysis")
-async def trigger_intraday_analysis(
+def trigger_intraday_analysis(
     force: bool = Query(default=True),
     user_id: int = Depends(get_current_user_id),
 ) -> dict:
@@ -22,12 +22,12 @@ async def trigger_intraday_analysis(
 
 
 @router.post("/evening-scan")
-async def trigger_evening_scan(_: int = Depends(get_current_user_id)) -> dict:
+def trigger_evening_scan(_: int = Depends(get_current_user_id)) -> dict:
     return run_evening_scan()
 
 
 @router.post("/queued-orders")
-async def trigger_queued_orders(
+def trigger_queued_orders(
     force: bool = Query(default=True),
     user_id: int = Depends(get_current_user_id),
 ) -> dict:
@@ -35,7 +35,7 @@ async def trigger_queued_orders(
 
 
 @router.post("/daily-reports")
-async def trigger_daily_reports(
+def trigger_daily_reports(
     force: bool = Query(default=True),
     user_id: int = Depends(get_current_user_id),
 ) -> dict:

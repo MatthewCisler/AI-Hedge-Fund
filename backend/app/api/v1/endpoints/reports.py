@@ -15,14 +15,14 @@ router = APIRouter()
 
 
 @router.get("", response_model=list[DailyReportResponse])
-async def list_reports(
+def list_reports(
     db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)
 ) -> list[DailyReportResponse]:
     return report_service.list_reports(db, user_id)
 
 
 @router.get("/{report_id}", response_model=DailyReportResponse)
-async def get_report(
+def get_report(
     report_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -34,7 +34,7 @@ async def get_report(
 
 
 @router.get("/{report_id}/csv")
-async def download_report_csv(
+def download_report_csv(
     report_id: int,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -49,7 +49,7 @@ async def download_report_csv(
 
 
 @router.post("/generate", response_model=DailyReportResponse, status_code=status.HTTP_201_CREATED)
-async def generate_report(
+def generate_report(
     portfolio_id: int = Query(...),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),

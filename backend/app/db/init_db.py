@@ -69,16 +69,28 @@ def _ensure_incremental_columns() -> None:
             "WHERE explanation = 'Fallback local result. Ollama was unavailable or returned invalid JSON.'"
         )
 
+    if "benchmark_snapshots" in table_names and "provenance" not in {c["name"] for c in inspector.get_columns("benchmark_snapshots")}:
+        statements.append("ALTER TABLE benchmark_snapshots ADD COLUMN provenance JSON")
+
+    if "queued_trades" in table_names and "execution_mode" not in {c["name"] for c in inspector.get_columns("queued_trades")}:
+        statements.append("ALTER TABLE queued_trades ADD COLUMN execution_mode VARCHAR(30) DEFAULT 'legacy'")
+
     if "orders" in table_names:
         order_columns = {column["name"] for column in inspector.get_columns("orders")}
         order_additions = {
             "ai_decision_id": "INTEGER",
+            "client_order_id": "VARCHAR(48)",
+            "accounted_quantity": "FLOAT DEFAULT 0",
+            "accounted_notional": "FLOAT DEFAULT 0",
             "submitted_at": "DATETIME",
             "filled_at": "DATETIME",
         }
         for column_name, definition in order_additions.items():
             if column_name not in order_columns:
                 statements.append(f"ALTER TABLE orders ADD COLUMN {column_name} {definition}")
+        statements.append("CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_client_id ON orders(client_order_id)")
+        if "accounted_quantity" not in order_columns:
+            statements.append("UPDATE orders SET accounted_quantity = COALESCE((SELECT quantity FROM trades WHERE trades.order_id = orders.id), 0), accounted_notional = COALESCE((SELECT quantity * fill_price FROM trades WHERE trades.order_id = orders.id), 0)")
         statements.append("UPDATE orders SET submitted_at = created_at WHERE submitted_at IS NULL")
 
     if not statements:

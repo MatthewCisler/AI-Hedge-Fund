@@ -59,6 +59,8 @@ export default async function AIDecisionsPage() {
             const snapshot = decision.input_snapshot ?? {};
             const sentiment = Number(snapshot.sentiment_score ?? 0);
             const urls = Array.isArray(snapshot.news_urls) ? snapshot.news_urls : [];
+            const market = (snapshot.market_data ?? {}) as Record<string, {source?: string; as_of?: string; stale?: boolean}>;
+            const quote = market[decision.ticker];
             const fallback = decision.provider === "deterministic_fallback";
             return (
               <div key={decision.id} className={`listRow stacked decisionRow ${fallback ? "fallbackDecision" : ""}`}>
@@ -74,6 +76,7 @@ export default async function AIDecisionsPage() {
                     {fallback ? "No model confidence" : `Confidence ${(decision.confidence_score * 100).toFixed(0)}%`} | Sentiment {sentiment.toFixed(2)}
                     {decision.failure_category ? ` | Failure: ${decision.failure_category}` : ""}
                   </p>
+                  <p className="muted">Market evidence: {quote?.source ?? "Legacy / unavailable"} · {quote?.as_of ? formatChicagoTimestamp(quote.as_of) : "No real market timestamp"}{quote?.stale ? " · Stale" : ""}</p>
                   {urls.length ? <p className="muted">News used: {urls.slice(0, 3).join(", ")}</p> : null}
                   <small className="muted">{formatChicagoTimestamp(decision.created_at)} · Run {decision.analysis_run_id?.slice(0, 8) ?? "legacy"} · Rules {String(decision.rules_result?.status ?? "pending").replaceAll("_", " ")}</small>
                 </div>

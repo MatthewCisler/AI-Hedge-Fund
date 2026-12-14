@@ -33,7 +33,9 @@ class Portfolio(TimestampMixin, Base):
         order_by="AIDecision.created_at.desc()",
     )
     daily_reports = relationship("DailyReport", back_populates="portfolio", cascade="all, delete-orphan")
-    benchmark_snapshots = relationship("BenchmarkSnapshot", back_populates="portfolio", cascade="all, delete-orphan")
+    benchmark_snapshots = relationship("BenchmarkSnapshot", back_populates="portfolio",
+        primaryjoin="and_(Portfolio.id == BenchmarkSnapshot.portfolio_id, BenchmarkSnapshot.provenance != None)",
+        viewonly=True, order_by="BenchmarkSnapshot.snapshot_date.desc()")
 
     @property
     def total_return_pct(self) -> float:
@@ -43,8 +45,9 @@ class Portfolio(TimestampMixin, Base):
         return ((float(self.current_value or 0) - initial) / initial) * 100
 
     @property
-    def daily_gain_loss(self) -> float:
-        return float(self.current_value or 0) * 0.0025 if self.is_active else 0.0
+    def daily_gain_loss(self) -> float | None:
+        # No reliable previous-close valuation exists for held positions.
+        return None if any(position.quantity for position in self.positions) or self.trades else 0.0
 
 
 class PortfolioRule(TimestampMixin, Base):

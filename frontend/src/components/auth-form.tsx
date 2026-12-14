@@ -20,6 +20,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       password: String(form.get("password") ?? ""),
       ...(mode === "register" ? { full_name: String(form.get("full_name") ?? "").trim() || null } : {}),
     };
+    try {
     const response = await fetch("/api/session", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -32,8 +33,10 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       setBusy(false);
       return;
     }
-    router.replace(mode === "register" ? "/portfolios" : searchParams.get("next") || "/dashboard");
+    const next = searchParams.get("next");
+    router.replace(next?.startsWith("/") && !next.startsWith("//") ? next : "/portfolios");
     router.refresh();
+    } catch { setStatus("Unable to reach the application. Please try again."); setBusy(false); }
   }
 
   return (
@@ -44,7 +47,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       <label>Email<input name="email" type="email" autoComplete="email" required placeholder="you@example.com" /></label>
       <label>Password<input name="password" type="password" minLength={8} autoComplete={mode === "login" ? "current-password" : "new-password"} required placeholder="At least 8 characters" /></label>
       <button type="submit" className="button primary" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Register"}</button>
-      {status ? <p className={status.includes("failed") || status.includes("Invalid") ? "formMessage error" : "formMessage"}>{status}</p> : null}
+      {status ? <p className={busy ? "formMessage" : "formMessage error"} role={busy ? "status" : "alert"}>{status}</p> : null}
       <p className="muted">{mode === "login" ? <>New here? <Link href="/register">Create an account</Link>.</> : <>Already registered? <Link href="/login">Sign in</Link>.</>}</p>
     </form>
   );

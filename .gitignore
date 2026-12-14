@@ -18,3 +18,9 @@ backend/generated_reports/
 *.pyo
 *.pyd
 *.sqlite3
+*.sqlite3-*
+frontend/test-results/
+frontend/playwright-report/
+*.log
+core
+core.*

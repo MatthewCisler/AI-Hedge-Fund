@@ -1,6 +1,8 @@
 """AI analysis orchestration, advisory persistence, and fallback deduplication."""
 
 from uuid import uuid4
+from datetime import datetime, timezone
+from app.services.broker_service import broker_service
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -53,11 +55,12 @@ class AIDecisionService:
                 "cooldown_minutes_per_ticker": portfolio.rules.cooldown_minutes_per_ticker,
             },
         }
+        market_data = {ticker: broker_service.price_snapshot(ticker) for ticker in candidate_universe[:10]}
         result = ai_service.analyze(
             portfolio_state=portfolio_state,
             candidate_universe=candidate_universe,
             recent_news=news_payload,
-            price_context={"source": "alpaca-paper-adapter-or-local-fallback"},
+            price_context=market_data,
         )
         analysis_run_id = str(uuid4())
         decisions: list[AIDecision] = []
@@ -92,6 +95,9 @@ class AIDecisionService:
                 failure_category=result.failure_category,
                 analysis_run_id=analysis_run_id,
                 input_snapshot={
+                    "analysis_timestamp": datetime.now(timezone.utc).isoformat(),
+                    "market_data": market_data,
+                    "news_evidence": [{**item, "published_at": item["published_at"].isoformat()} for item in news_payload],
                     "sentiment_score": suggestion.sentiment_score,
                     "quantity": suggestion.quantity,
                     "news_urls": suggestion.news_urls,

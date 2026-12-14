@@ -78,8 +78,8 @@ export default async function TradesPage() {
                     <p className="muted">Submitted {order.submitted_at ? formatChicagoTimestamp(order.submitted_at) : "pending"}{order.filled_at ? ` · Filled ${formatChicagoTimestamp(order.filled_at)}` : ""}</p>
                   </div>
                   <div className="alignRight">
-                    <strong>{order.status}</strong>
-                    <p className="muted">{order.quantity} shares</p>
+                    <strong>{order.status === "submitted" && order.accounted_quantity > 0 ? "Partially filled" : order.status}</strong>
+                    <p className="muted">{order.accounted_quantity ?? 0} / {order.quantity} shares executed</p>
                   </div>
                 </div>
               ))

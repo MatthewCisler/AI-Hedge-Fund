@@ -12,16 +12,16 @@ router = APIRouter()
 
 
 @router.get("/risk-profile-defaults")
-async def risk_profile_defaults(_: int = Depends(get_current_user_id)) -> dict:
+def risk_profile_defaults(_: int = Depends(get_current_user_id)) -> dict:
     return RISK_PROFILE_DEFAULTS
 
 
 @router.get("/system-status")
-async def system_status(_: int = Depends(get_current_user_id)) -> dict:
+def system_status(_: int = Depends(get_current_user_id)) -> dict:
     broker = broker_service.account_snapshot()
     return {
         "ai": ai_service.status(),
-        "broker": {key: broker.get(key) for key in ("status", "connected", "mode", "buying_power", "cash", "portfolio_value", "failure_category") if key in broker},
+        "broker": {key: broker.get(key) for key in ("status", "connected", "mode", "failure_category") if key in broker},
         "market": {
             "status": "open" if market_schedule_service.is_market_open() else "closed",
             "timezone": "America/Chicago",

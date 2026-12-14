@@ -33,7 +33,7 @@ export default async function PortfolioDetailPage({ params }: { params: Promise<
   }
 
   const latestReport = portfolio.daily_reports[0];
-  const spy = portfolio.benchmark_snapshots.find((item) => item.benchmark_symbol === "SPY");
+  const spy = portfolio.benchmark_snapshots.find((item) => item.benchmark_symbol === portfolio.benchmark_symbol);
   const news = dashboard?.recent_news.filter((item) =>
     item.inferred_tickers?.some((ticker) => portfolio.positions.some((position) => position.ticker === ticker)),
   );
@@ -45,12 +45,12 @@ export default async function PortfolioDetailPage({ params }: { params: Promise<
           <p className="eyebrow">Portfolio Detail</p>
           <h1>{portfolio.name}</h1>
           <p className="muted">
-            {portfolio.risk_profile} risk | {portfolio.is_active ? "Active" : "Paused"} | Demo Mode fallback enabled
+            <span className={portfolio.is_active ? "statusPill active" : "statusPill"}>{portfolio.is_active ? "Active" : "Paused"}</span> · {portfolio.risk_profile} risk · Paper trading only
           </p>
         </div>
         <div className="pageActions">
           <ActionButton label="Generate daily report now" path={`/portfolios/${portfolio.id}/generate-report`} />
-          <ActionButton label="Rebalance now" path={`/portfolios/${portfolio.id}/rebalance`} />
+          <Link className="button secondary" href="/trades">Review a paper trade</Link>
           {portfolio.is_active ? (
             <ActionButton label="Pause portfolio" path={`/portfolios/${portfolio.id}/pause`} />
           ) : (
@@ -63,13 +63,14 @@ export default async function PortfolioDetailPage({ params }: { params: Promise<
       <div className="statGrid">
         <StatCard label="Initial" value={money(portfolio.initial_investment)} />
         <StatCard label="Current value" value={money(portfolio.current_value)} />
-        <StatCard label="Daily gain/loss" value={money(portfolio.daily_gain_loss)} tone={portfolio.daily_gain_loss >= 0 ? "positive" : "negative"} />
-        <StatCard label="Total return" value={pct(portfolio.total_return_pct)} tone={portfolio.total_return_pct >= 0 ? "positive" : "negative"} />
+        <StatCard label="Available cash" value={money(portfolio.cash_balance)} />
+        <StatCard label="Daily gain/loss" value={portfolio.daily_gain_loss == null ? "Unavailable" : money(portfolio.daily_gain_loss)} tone={(portfolio.daily_gain_loss ?? 0) > 0 ? "positive" : (portfolio.daily_gain_loss ?? 0) < 0 ? "negative" : "neutral"} />
+        <StatCard label="Total return" value={pct(portfolio.total_return_pct)} tone={portfolio.total_return_pct > 0 ? "positive" : portfolio.total_return_pct < 0 ? "negative" : "neutral"} />
       </div>
 
-      <SectionCard title="AI recommendation to paper order" subtitle="Review the research, then explicitly confirm any proposed trade">
+      <div id="recommendations" className="anchorTarget"><SectionCard title="AI recommendation to paper order" subtitle="Review the research, then explicitly confirm any proposed trade">
         <RecommendationWorkflow portfolio={portfolio} recent={portfolio.ai_decisions.slice(0, 6)} />
-      </SectionCard>
+      </SectionCard></div>
 
       <div className="dashboardGrid">
         <SectionCard title="Current holdings" subtitle="Paper positions only">
@@ -93,7 +94,7 @@ export default async function PortfolioDetailPage({ params }: { params: Promise<
               ))}
             </div>
           ) : (
-            <p className="muted">No holdings yet. Run analysis or rebalance to create demo ideas.</p>
+            <div className="emptyState roomy"><strong>This portfolio is entirely in cash</strong><p>No holdings or orders were created during setup. When you are ready, review an AI analysis or edit the rules—there is no need to trade.</p><div className="pageActions"><a className="button secondary" href="#tuning">Review rules</a><a className="button secondary" href="#recommendations">Review AI workflow</a></div></div>
           )}
         </SectionCard>
 
@@ -171,22 +172,22 @@ export default async function PortfolioDetailPage({ params }: { params: Promise<
           </div>
         </SectionCard>
 
-        <SectionCard title="Benchmark performance" subtitle="SPY comparison if available">
+        <SectionCard title="Benchmark performance" subtitle={`${portfolio.benchmark_symbol} comparison over the recorded observation period`}>
           {spy ? (
             <div className="metricGrid">
               <div className="metricTile">
-                <span>SPY total return</span>
+                <span>{portfolio.benchmark_symbol} observed return</span>
                 <strong>{pct(spy.total_return_pct)}</strong>
               </div>
               <div className="metricTile">
-                <span>Portfolio vs SPY</span>
-                <strong className={portfolio.total_return_pct >= spy.total_return_pct ? "positiveText" : "negativeText"}>
-                  {pct(portfolio.total_return_pct - spy.total_return_pct)}
+                <span>Portfolio vs {portfolio.benchmark_symbol}</span>
+                <strong className={(spy.provenance?.portfolio_return_pct ?? 0) >= spy.total_return_pct ? "positiveText" : "negativeText"}>
+                  {pct((spy.provenance?.portfolio_return_pct ?? 0) - spy.total_return_pct)}
                 </strong>
               </div>
             </div>
           ) : (
-            <p className="muted">SPY benchmark is not available yet. Generate a report or refresh benchmarks.</p>
+            <p className="muted">Benchmark unavailable. Fresh, synchronized broker quotes are required; demo data is not market performance.</p>
           )}
         </SectionCard>
 
@@ -213,9 +214,9 @@ export default async function PortfolioDetailPage({ params }: { params: Promise<
           )}
         </SectionCard>
 
-        <SectionCard title="Tuning" subtitle="Rules for this portfolio">
+        <div id="tuning" className="anchorTarget"><SectionCard title="Rules and controls" subtitle="Deterministic guardrails for this portfolio">
           <PortfolioSettingsForm portfolio={portfolio} />
-        </SectionCard>
+        </SectionCard></div>
       </div>
     </AppLayout>
   );

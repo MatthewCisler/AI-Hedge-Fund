@@ -1,14 +1,18 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE } from "@/lib/api";
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
+import { BACKEND_API_BASE_URL } from "@/lib/backend-url";
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const origin = request.headers.get("origin");
+  if (origin && new URL(origin).host !== request.headers.get("host"))
+    return NextResponse.json({ detail: "Cross-origin request rejected." }, { status: 403 });
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return NextResponse.json({ detail: "Authentication required." }, { status: 401 });
   const { path } = await context.params;
-  const target = new URL(`${API_BASE_URL}/${path.join("/")}`);
+  if (!["dashboard", "portfolios", "trades", "ai", "reports", "news", "settings", "jobs"].includes(path[0]) || path.some(part => part === ".." || /[\\\\/]/.test(part)))
+    return NextResponse.json({ detail: "Unsupported API path." }, { status: 400 });
+  const target = new URL(`${BACKEND_API_BASE_URL}/${path.join("/")}`);
   request.nextUrl.searchParams.forEach((value, key) => target.searchParams.append(key, value));
   const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.text();
   try {
@@ -20,6 +24,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       },
       body: body || undefined,
       cache: "no-store",
+      signal: AbortSignal.timeout(180000),
     });
     const payload = await response.arrayBuffer();
     return new NextResponse(payload, {

@@ -19,11 +19,13 @@ configure_logging()
 async def lifespan(_: FastAPI):
     with SessionLocal() as db:
         initialize_database(db)
-    scheduler_service.start()
+    if settings.scheduler_enabled:
+        scheduler_service.start()
     try:
         yield
     finally:
-        scheduler_service.shutdown()
+        if settings.scheduler_enabled:
+            scheduler_service.shutdown()
 
 
 app = FastAPI(

@@ -1,18 +1,26 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AIDecision, Order, PortfolioSummary, QueuedTrade } from "@/lib/types";
 import { clientApi } from "@/lib/client-api";
 
 type Submission = Order | QueuedTrade;
-type OrderPayload = { portfolio_id: number; ticker: string; side: string; quantity: number; ai_decision_id?: number };
+type OrderPayload = { idempotency_key: string; portfolio_id: number; ticker: string; side: string; quantity: number; ai_decision_id?: number };
 type OrderPreview = {
   approved: boolean; reasons: string[]; ticker: string; side: string; quantity: number;
   estimated_price: number; estimated_dollar_amount: number; portfolio_cash: number;
   resulting_position_pct: number; queue_for_next_open: boolean;
   ai_confidence: number | null; ai_reasoning: string | null;
 };
+
+function confirmationId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
 
 function outcomeLabel(result: Submission) {
   return "status" in result
@@ -22,6 +30,7 @@ function outcomeLabel(result: Submission) {
 
 export function OrderForm({ portfolios, initialDecision }: { portfolios: PortfolioSummary[]; initialDecision?: AIDecision }) {
   const router = useRouter();
+  const submitting = useRef(false);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<OrderPreview | null>(null);
@@ -33,6 +42,7 @@ export function OrderForm({ portfolios, initialDecision }: { portfolios: Portfol
     setStatus("Checking deterministic portfolio rules…");
     const form = new FormData(event.currentTarget);
     const payload: OrderPayload = {
+      idempotency_key: confirmationId(),
       portfolio_id: Number(form.get("portfolio_id")),
       ticker: String(form.get("ticker") ?? "").trim().toUpperCase(),
       side: String(form.get("side") ?? "buy"),
@@ -55,12 +65,14 @@ export function OrderForm({ portfolios, initialDecision }: { portfolios: Portfol
   }
 
   async function executePaperTrade() {
-    if (!pendingPayload || !preview || !window.confirm("Submit this PAPER MONEY order? No live trading will occur.")) return;
+    if (submitting.current || !pendingPayload || !preview || !window.confirm("Submit this PAPER MONEY order? No live trading will occur.")) return;
     setBusy(true);
+    submitting.current = true;
     setStatus("Submitting confirmed paper order…");
     const result = await clientApi<Submission>("/trades/orders", { method: "POST", body: JSON.stringify(pendingPayload) });
+    submitting.current = false;
     setBusy(false);
-    if (!result.ok) { setStatus(`Execution rejected: ${result.error}`); return; }
+    if (!result.ok) { setStatus(`Submission not confirmed: ${result.error}. Retry this confirmation; do not create a new order.`); return; }
     setStatus(outcomeLabel(result.data));
     setPreview(null);
     router.refresh();

@@ -9,7 +9,7 @@ export type PortfolioSummary = {
   risk_profile: RiskProfile;
   is_active: boolean;
   benchmark_symbol: string;
-  daily_gain_loss: number;
+  daily_gain_loss: number | null;
   total_return_pct: number;
 };
 
@@ -59,6 +59,7 @@ export type BenchmarkSnapshot = {
   portfolio_id: number;
   benchmark_symbol: string;
   snapshot_date: string;
+  provenance: { start_at: string; end_at: string; source: string; portfolio_return_pct: number; daily_return_available: boolean } | null;
   initial_value: number;
   current_value: number;
   daily_return_pct: number;
@@ -89,6 +90,8 @@ export type Order = {
   ai_decision_id: number | null;
   submitted_at: string | null;
   filled_at: string | null;
+  accounted_quantity: number;
+  accounted_notional: number;
 };
 
 export type Trade = {

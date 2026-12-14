@@ -41,11 +41,13 @@ async def run() -> None:
             response.raise_for_status()
             print(f"GET {path}: {response.status_code}")
 
+        blocked = await client.post("/api/v1/portfolios/1/rebalance", headers=headers)
+        assert blocked.status_code == 400 and "explicitly confirm" in blocked.json()["detail"]
+
         posts = [
             "/api/v1/ai/debug-sample",
             "/api/v1/trades/orders/sync",
             "/api/v1/portfolios/1/run-analysis",
-            "/api/v1/portfolios/1/rebalance",
             "/api/v1/portfolios/1/generate-report",
             "/api/v1/portfolios/1/pause",
             "/api/v1/portfolios/1/resume",

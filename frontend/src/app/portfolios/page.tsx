@@ -20,14 +20,16 @@ export default async function PortfoliosPage() {
     <AppLayout>
       <div className="pageHeader">
         <div>
-          <p className="eyebrow">Portfolios</p>
-          <h1>AI paper portfolios</h1>
-          <p className="muted">Demo Mode: values and recommendations fall back to local mock data when Alpaca or Ollama are unavailable.</p>
+          <p className="eyebrow">Portfolio hub</p>
+          <h1>Your paper portfolios</h1>
+          <p className="muted">Create, compare, and manage portfolios without risking real capital.</p>
         </div>
+        <a className="button primary" href="#create-portfolio">Create portfolio</a>
       </div>
 
-      <div className="dashboardGrid">
-        <SectionCard title="All portfolios" subtitle="Each card is paper-trading only">
+      <div className="pageStack">
+        {!dashboard ? <div className="warningBanner" role="alert"><strong>Portfolio data could not be loaded.</strong><span>Check that the backend is running, then refresh this page. You can keep entered wizard values if a creation request fails.</span></div> : null}
+        <SectionCard title="All portfolios" subtitle={`${portfolios.length} paper ${portfolios.length === 1 ? "portfolio" : "portfolios"}`}>
           {portfolios.length ? (
             <div className="portfolioGrid">
               {portfolios.map((portfolio) => {
@@ -43,8 +45,8 @@ export default async function PortfoliosPage() {
                     <p className="muted">{portfolio.risk_profile} risk</p>
                     <div className="metricGrid compact">
                       <div>
-                        <span>Initial</span>
-                        <strong>{money(portfolio.initial_investment)}</strong>
+                        <span>Cash</span>
+                        <strong>{money(portfolio.cash_balance)}</strong>
                       </div>
                       <div>
                         <span>Current</span>
@@ -52,29 +54,28 @@ export default async function PortfoliosPage() {
                       </div>
                       <div>
                         <span>Daily</span>
-                        <strong className={portfolio.daily_gain_loss >= 0 ? "positiveText" : "negativeText"}>{money(portfolio.daily_gain_loss)}</strong>
+                        <strong className={(portfolio.daily_gain_loss ?? 0) > 0 ? "positiveText" : (portfolio.daily_gain_loss ?? 0) < 0 ? "negativeText" : ""}>{portfolio.daily_gain_loss == null ? "Unavailable" : money(portfolio.daily_gain_loss)}</strong>
                       </div>
                       <div>
                         <span>Total return</span>
-                        <strong className={portfolio.total_return_pct >= 0 ? "positiveText" : "negativeText"}>{pct(portfolio.total_return_pct)}</strong>
+                        <strong className={portfolio.total_return_pct > 0 ? "positiveText" : portfolio.total_return_pct < 0 ? "negativeText" : ""}>{pct(portfolio.total_return_pct)}</strong>
                       </div>
                     </div>
                     <p className="muted">
                       Benchmark {portfolio.benchmark_symbol === "60_40" ? "60/40" : portfolio.benchmark_symbol}:{" "}
-                      {benchmark ? `${pct(portfolio.total_return_pct - benchmark.total_return_pct)} vs benchmark` : "not available yet"}
+                      {benchmark ? `${pct((benchmark.provenance?.portfolio_return_pct ?? 0) - benchmark.total_return_pct)} vs benchmark` : "not available yet"}
                     </p>
+                    <span className="cardAction">Open portfolio <span aria-hidden="true">→</span></span>
                   </Link>
                 );
               })}
             </div>
           ) : (
-            <p className="muted">No portfolios yet. Create your first paper portfolio with the form.</p>
+            <div className="emptyState roomy"><strong>No portfolios yet</strong><p>Build your first simulated portfolio in three short steps. It will begin entirely in cash, with no orders or holdings.</p><a className="button primary" href="#create-portfolio">Create your first portfolio</a></div>
           )}
         </SectionCard>
 
-        <SectionCard title="Create portfolio" subtitle="Paper allocation and trading rules">
-          <CreatePortfolioForm />
-        </SectionCard>
+        <div id="create-portfolio" className="anchorTarget"><SectionCard title="Create a portfolio" subtitle="Three steps · no money invested during setup"><CreatePortfolioForm /></SectionCard></div>
       </div>
     </AppLayout>
   );
