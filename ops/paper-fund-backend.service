@@ -1,0 +1,18 @@
+[Unit]
+Description=Paper Hedge Fund backend
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/basementhedgefund/ai-hedge-fund/backend
+ExecStart=%h/projects/basementhedgefund/ai-hedge-fund/backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --workers 1
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-%h/projects/basementhedgefund/ai-hedge-fund/backend/.env.service
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
