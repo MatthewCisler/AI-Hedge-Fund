@@ -12,8 +12,10 @@ The application is running in **demo simulation**. Alpaca paper credentials are 
 
 ## Source control and backup
 
-Repository: `/home/matthewcisler/projects/basementhedgefund/ai-hedge-fund`  
-Branch: `portfolio-management`  
+Repository: `/home/matthewcisler/projects/basementhedgefund/ai-hedge-fund`
+
+Branch: `portfolio-management`
+
 Remote: `https://github.com/MatthewCisler/AI-Hedge-Fund.git`
 
 Completed and pushed milestones:
