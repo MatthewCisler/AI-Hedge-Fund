@@ -1,12 +1,12 @@
 import { AppLayout } from "@/components/layout";
 import { SectionCard, StatCard } from "@/components/cards";
 import { ActionButton } from "@/components/action-button";
-import { fetchAIDecisions, fetchDashboard } from "@/lib/api";
+import { fetchAIDecisions, fetchDashboard, fetchSystemStatus } from "@/lib/api";
 import { formatChicagoTimestamp } from "@/lib/format";
 
 export default async function AIDecisionsPage() {
   const decisions = await fetchAIDecisions();
-  const dashboard = await fetchDashboard();
+  const [dashboard, systemStatus] = await Promise.all([fetchDashboard(), fetchSystemStatus()]);
   const portfolio = dashboard?.portfolios[0];
   const latest = decisions[0];
   const latestRun = latest?.analysis_run_id
@@ -17,7 +17,8 @@ export default async function AIDecisionsPage() {
   const averageConfidence = completed.length
     ? completed.reduce((total, decision) => total + decision.confidence_score, 0) / completed.length
     : 0;
-  const modelName = completed.find((item) => item.model_name)?.model_name ?? "Not yet confirmed";
+  const modelName = systemStatus?.ai.model_name ?? "Not configured";
+  const validationFailure = ["schema_validation", "invalid_response", "empty_response"].includes(latest?.failure_category ?? "");
 
   return (
     <AppLayout>
@@ -37,9 +38,9 @@ export default async function AIDecisionsPage() {
         <div className="warningBanner" role="alert">
           <strong>Deterministic fallback is active.</strong>
           <span>
-            Ollama did not produce a validated result ({latest.failure_category ?? "unavailable"}). On the backend host,
-            verify Ollama is running, the configured model is installed, and `OLLAMA_URL` is reachable. This fallback is
-            non-actionable and cannot create a trade.
+            Ollama did not produce a validated result ({latest.failure_category ?? "unavailable"}). {validationFailure
+              ? "The model responded, but its output failed validation. Check that real market/news evidence is available or use a more capable private model."
+              : "On the backend host, check Ollama availability, model installation, and inference time."} This fallback is non-actionable and cannot create a trade.
           </span>
         </div>
       ) : latest?.provider === "ollama" ? (

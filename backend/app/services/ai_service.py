@@ -143,7 +143,11 @@ class DeterministicFallbackAIService(BaseAIService):
         return AIAnalysisResult(
             suggestions=suggestions, provider="deterministic_fallback", analysis_status="fallback",
             failure_category=failure_category,
-            operational_message="Ollama analysis is unavailable. Check the configured server and model on the backend host.",
+            operational_message=(
+                "Ollama responded, but its recommendation failed validation; no trade idea was accepted."
+                if failure_category in {"schema_validation", "invalid_response", "empty_response"}
+                else "Ollama analysis is unavailable or timed out. Check the configured server and model on the backend host."
+            ),
         )
 
     def status(self) -> dict:

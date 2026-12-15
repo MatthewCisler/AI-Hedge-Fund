@@ -156,6 +156,8 @@ curl http://localhost:11434/api/chat \
 
 The response must contain non-empty JSON in `message.content`. The application sends a full JSON Schema in Ollama's `format` field and validates every returned field. If Ollama is unavailable or invalid, the UI shows a warning and stores at most one deduplicated, non-actionable deterministic hold observation instead of normal model recommendations.
 
+The small local model fits this home server but is not a substitute for evidence. A model-generated buy or sell is rejected if it cites an unsupplied URL or lacks a fresh Alpaca quote or cited relevant news. Demo prices alone cannot justify an actionable suggestion. The AI Decisions page distinguishes a reachable model with invalid output from a connection failure; scheduled analysis remains disabled on this host pending repeated valid results.
+
 7. Start the backend:
 
 ```bash
