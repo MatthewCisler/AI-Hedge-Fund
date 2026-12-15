@@ -81,6 +81,16 @@ class AIDecisionService:
                     ).order_by(AIDecision.created_at.desc()).limit(1)
                 )
                 if existing:
+                    # A fallback is an operational status, not an accumulating recommendation.
+                    # Refresh its evidence so the API reports this run's failure, not a stale one.
+                    existing.failure_category = result.failure_category
+                    existing.analysis_run_id = analysis_run_id
+                    existing.created_at = datetime.now(timezone.utc)
+                    existing.input_snapshot = {
+                        **(existing.input_snapshot or {}),
+                        "analysis_timestamp": existing.created_at.isoformat(),
+                        "operational_message": result.operational_message,
+                    }
                     decisions.append(existing)
                     continue
             decision = AIDecision(

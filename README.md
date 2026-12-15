@@ -35,7 +35,7 @@ Educational and experimental full-stack paper-trading application for U.S. stock
 - Queue/cache placeholder: Redis
 - Frontend: Next.js App Router
 - Broker: Alpaca paper trading abstraction
-- AI: local Ollama adapter, defaulting to `qwen3:8b` at `http://localhost:11434`
+- AI: local Ollama adapter, defaulting to `qwen3:0.6b` at `http://localhost:11434`
 - News: pluggable public RSS ingestion with URL deduplication and ticker inference
 - Reporting: database-backed daily reports plus CSV export
 
@@ -83,6 +83,10 @@ Still intentionally incomplete:
 - External Alpaca acceptance testing with user-approved paper orders
 - Broker cancel/replace controls and dividend/corporate-action accounting
 
+### Valuation and return interpretation
+
+Portfolio cards show **book value** and **book return** at recorded execution prices. They are not live market returns. A generated daily report separately records a market valuation only when every held symbol has a fresh Alpaca quote and the quotes are within 60 seconds of one another. All-cash portfolios use their exact cash balance. A daily market return is calculated only against a verified report from the immediately preceding calendar day; missing, stale, or demo quotes leave it unavailable. Market total return compares the observed value with the initial paper investment and does not account for later deposits, dividends, or corporate actions. The report retains quote timestamps and source. No historical valuation is reconstructed from today's quotes.
+
 ## Assumptions
 
 - Scheduling and display should use Central Time where relevant.
@@ -122,7 +126,7 @@ DATABASE_URL=sqlite:///./paper_hedge_fund.sqlite3
 ALPACA_BASE_URL=https://paper-api.alpaca.markets
 ALPACA_API_KEY=paper-key
 ALPACA_API_SECRET=paper-secret
-OLLAMA_MODEL=qwen3:8b
+OLLAMA_MODEL=qwen3:0.6b
 ```
 
 5. Initialize the database and seed demo data:
@@ -135,7 +139,7 @@ PYTHONPATH=. python scripts/init_db.py
 
 ```bash
 curl -fsSL https://ollama.com/install.sh | sh
-ollama pull qwen3:8b
+ollama pull qwen3:0.6b
 sudo systemctl start ollama
 sudo systemctl status ollama
 ```
@@ -147,7 +151,7 @@ ollama list
 curl http://localhost:11434/api/tags
 curl http://localhost:11434/api/chat \
   -H 'Content-Type: application/json' \
-  -d '{"model":"qwen3:8b","stream":false,"format":"json","messages":[{"role":"user","content":"Return {\"status\":\"ok\"} as JSON."}]}'
+  -d '{"model":"qwen3:0.6b","stream":false,"format":"json","messages":[{"role":"user","content":"Return {\"status\":\"ok\"} as JSON."}]}'
 ```
 
 The response must contain non-empty JSON in `message.content`. The application sends a full JSON Schema in Ollama's `format` field and validates every returned field. If Ollama is unavailable or invalid, the UI shows a warning and stores at most one deduplicated, non-actionable deterministic hold observation instead of normal model recommendations.
@@ -170,8 +174,8 @@ Key backend environment variables:
 - `ALPACA_API_SECRET`
 - `LOCAL_AI_PROVIDER=ollama`
 - `OLLAMA_URL=http://localhost:11434`
-- `OLLAMA_MODEL=qwen3:8b`
-- `OLLAMA_TIMEOUT_SECONDS=90`
+- `OLLAMA_MODEL=qwen3:0.6b`
+- `OLLAMA_TIMEOUT_SECONDS=120`
 - `AI_DECISION_HISTORY_LIMIT=100`
 - `NEWS_RSS_SOURCES=[...]`
 - `MARKET_TIMEZONE=America/Chicago`
@@ -205,7 +209,7 @@ Open `http://localhost:3000/dashboard`.
 The backend process—not the browser—must be able to reach `OLLAMA_URL`.
 
 - `unavailable`: nothing is listening at the configured URL, DNS failed, or a firewall blocked the connection. Check `systemctl status ollama`, `journalctl -e -u ollama`, and `curl $OLLAMA_URL/api/tags` on the backend host.
-- `missing_model`: the server responded but does not have `OLLAMA_MODEL`. Run `ollama pull qwen3:8b` on the Ollama host and confirm it appears in `ollama list` or `/api/tags`.
+- `missing_model`: the server responded but does not have `OLLAMA_MODEL`. Run `ollama pull qwen3:0.6b` on the Ollama host and confirm it appears in `ollama list` or `/api/tags`.
 - `timeout`: generation exceeded `OLLAMA_TIMEOUT_SECONDS`. Increase it for slower CPU-only hosts or use a smaller model.
 - `http_error`: Ollama returned another non-success status. Inspect Ollama service logs.
 - `empty_response`, `invalid_response`, or `schema_validation`: the server answered, but its content was empty, malformed, or outside the required advisory schema. The backend log identifies the category without returning internal exception details to the browser.
@@ -214,7 +218,7 @@ When Ollama runs on another machine, set the backend `.env` to that host's priva
 
 ```bash
 OLLAMA_URL=http://100.x.y.z:11434
-OLLAMA_MODEL=qwen3:8b
+OLLAMA_MODEL=qwen3:0.6b
 OLLAMA_TIMEOUT_SECONDS=120
 ```
 
@@ -260,7 +264,7 @@ The backend URL is server-only: remote browsers use the Next.js same-origin prox
 - Use `/dashboard` to switch into a portfolio from the selector.
 - Use `/portfolios` as the portfolio hub and to create paper portfolios through the Basics, Strategy, and Rules & review steps.
 - Portfolio creation submits only from the final review step and opens the new all-cash portfolio directly after success.
-- Portfolio cards show risk profile, initial paper investment, current value, daily gain/loss, total return, benchmark comparison when available, and active/paused status.
+- Portfolio cards show risk profile, initial paper investment, execution-price book value and book return, daily gain/loss availability, benchmark comparison when available, and active/paused status. Daily reports show verified market valuation separately.
 - Use `/portfolios/{id}` for holdings, allocation bars, queued trades, recent trades, AI decisions with reasoning, benchmark performance, matching news, latest report link, and action buttons.
 - Use `/portfolios/{id}/settings` or the Tuning section on the detail page to edit risk profile, trade limits, cash reserve, concentration, ticker allow/block lists, ETF permission, after-hours scanning, queueing behavior, aggressiveness, and active/paused state.
 

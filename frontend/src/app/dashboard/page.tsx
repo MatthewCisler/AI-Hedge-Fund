@@ -25,9 +25,9 @@ export default async function DashboardPage() {
 
       <div className="statGrid">
         <StatCard label="Initial" value={`$${(firstPortfolio?.initial_investment ?? 0).toFixed(2)}`} />
-        <StatCard label="Current value" value={`$${(firstPortfolio?.current_value ?? 0).toFixed(2)}`} />
+        <StatCard label="Book value (last fills)" value={`$${(firstPortfolio?.current_value ?? 0).toFixed(2)}`} />
         <StatCard
-          label="Total return"
+          label="Book return"
           value={`${totalReturn.toFixed(2)}%`}
           tone={totalReturn >= 0 ? "positive" : "negative"}
         />
@@ -44,7 +44,7 @@ export default async function DashboardPage() {
       </SectionCard>
 
       <div className="dashboardGrid">
-        <SectionCard title="Portfolios" subtitle="Current value, cash, and risk profile">
+        <SectionCard title="Portfolios" subtitle="Execution-price book value, cash, and risk profile">
           <div className="list">
             {dashboard?.portfolios.map((portfolio) => (
               <div key={portfolio.id} className="listRow">

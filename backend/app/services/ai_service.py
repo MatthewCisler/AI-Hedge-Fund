@@ -34,12 +34,14 @@ class SuggestionPayload(BaseModel):
     def require_quantity_for_orders(self) -> "SuggestionPayload":
         if self.action_suggestion in {"buy", "sell"} and (self.quantity is None or self.quantity <= 0):
             raise ValueError("buy and sell suggestions require a positive quantity")
+        if self.action_suggestion in {"hold", "rebalance"} and self.quantity not in (None, 0):
+            raise ValueError("hold and rebalance suggestions cannot carry order quantity")
         return self
 
 
 class OllamaPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    suggestions: list[SuggestionPayload] = Field(default_factory=list, max_length=5)
+    suggestions: list[SuggestionPayload] = Field(default_factory=list, max_length=1)
 
 
 def ollama_response_schema() -> dict:
@@ -49,6 +51,7 @@ def ollama_response_schema() -> dict:
         "properties": {
             "suggestions": {
                 "type": "array",
+                "maxItems": 1,
                 "items": {
                     "type": "object",
                     "properties": {
@@ -166,7 +169,7 @@ class OllamaAIService(BaseAIService):
                     "stream": False,
                     "think": False,
                     "format": ollama_response_schema(),
-                    "options": {"temperature": 0},
+                    "options": {"temperature": 0, "num_ctx": 2048, "num_predict": 256},
                     "messages": [
                         {"role": "system", "content": "You are an advisory-only paper-trading research assistant. Return only JSON matching the supplied schema. Never claim to execute a trade."},
                         {"role": "user", "content": prompt},
@@ -207,6 +210,25 @@ class OllamaAIService(BaseAIService):
             if any(item.ticker not in allowed_tickers for item in payload.suggestions):
                 self._log_failure("schema_validation", "suggestion ticker outside candidate universe")
                 return self._fallback(portfolio_state, candidate_universe, recent_news, price_context, "schema_validation")
+            allowed_urls = {str(item.get("url")) for item in recent_news if item.get("url")}
+            if any(str(url) not in allowed_urls for item in payload.suggestions for url in item.news_urls):
+                self._log_failure("schema_validation", "suggestion cited an unsupplied news URL")
+                return self._fallback(portfolio_state, candidate_universe, recent_news, price_context, "schema_validation")
+            for item in payload.suggestions:
+                if item.action_suggestion not in {"buy", "sell"}:
+                    continue
+                quote = price_context.get(item.ticker) or {}
+                if not isinstance(quote, dict):
+                    quote = {}
+                cited_urls = {str(url) for url in item.news_urls}
+                has_market_quote = (quote.get("source") == "alpaca" and not quote.get("stale")
+                                    and quote.get("price") and quote.get("as_of"))
+                has_relevant_news = any(item.ticker in (article.get("tickers") or [])
+                                        and str(article.get("url")) in cited_urls
+                                        for article in recent_news)
+                if not has_market_quote and not has_relevant_news:
+                    self._log_failure("schema_validation", "actionable suggestion lacked real quote or cited news")
+                    return self._fallback(portfolio_state, candidate_universe, recent_news, price_context, "schema_validation")
             suggestions = [AISuggestion(
                 ticker=item.ticker, action_suggestion=item.action_suggestion,
                 confidence_score=item.confidence_score, sentiment_score=item.sentiment_score,
@@ -265,20 +287,29 @@ class OllamaAIService(BaseAIService):
         )
 
     def _build_prompt(self, portfolio_state: dict, candidate_universe: list[str], recent_news: list[dict], price_context: dict) -> str:
+        holdings = portfolio_state.get("holdings") or []
+        focus = list(dict.fromkeys(
+            [item.get("ticker") for item in holdings]
+            + [ticker for item in recent_news[:5] for ticker in (item.get("tickers") or [])]
+            + ["SPY"] + candidate_universe
+        ))
+        focus = [ticker for ticker in focus if ticker in candidate_universe][:3]
+        compact_news = [{"headline": str(item.get("headline") or "")[:140], "url": item.get("url"),
+                         "tickers": [ticker for ticker in (item.get("tickers") or []) if ticker in focus]}
+                        for item in recent_news if set(item.get("tickers") or []) & set(focus)][:2]
+        compact_prices = {ticker: {key: quote.get(key) for key in ("source", "price", "as_of", "stale")}
+                          for ticker, quote in price_context.items()
+                          if ticker in focus and isinstance(quote, dict)}
+        rules = portfolio_state.get("rules") or {}
         return json.dumps({
-            "task": "Provide zero to five evidence-based advisory paper-trading suggestions. Return no actionable suggestion when evidence is insufficient.",
-            "response_schema": ollama_response_schema(),
-            "constraints": [
-                "Use only tickers in candidate_universe.",
-                "Only U.S. stocks and ETFs.",
-                "AI cannot execute, queue, or approve trades.",
-                "Use a positive estimated quantity for buy/sell and quantity 0 for hold/rebalance.",
-                "Cite only news URLs supplied in recent_news.",
-            ],
-            "portfolio_state": portfolio_state,
-            "candidate_universe": candidate_universe,
-            "recent_news": recent_news[:20],
-            "price_context": price_context,
+            "task": "Return zero or one concise advisory paper-trade idea as JSON. If evidence is weak, return no suggestions. Never execute trades.",
+            "constraints": "Use only candidate tickers; positive quantity for buy/sell, zero for hold; never invent news URLs. Demo prices are not market evidence. If no real quote or relevant news supports an action, return no actionable suggestion.",
+            "portfolio": {"risk": portfolio_state.get("risk_profile"), "cash": portfolio_state.get("cash_balance"),
+                          "value": portfolio_state.get("current_value"), "holdings": holdings[:3],
+                          "rules": {key: rules.get(key) for key in ("max_position_size_pct", "cash_reserve_pct", "allowed_tickers", "blocked_tickers")}},
+            "candidate_universe": focus,
+            "recent_news": compact_news,
+            "price_context": compact_prices,
         }, default=str)
 
     def _load_json(self, content: str) -> dict:

@@ -52,14 +52,8 @@ def debug_sample_analysis(_: int = Depends(get_current_user_id)) -> dict:
             "holdings": [{"ticker": "SPY", "quantity": 10, "market_value": 4550}],
         },
         candidate_universe=["SPY", "QQQ", "MSFT", "AAPL"],
-        recent_news=[
-            {
-                "headline": "Broad market ETFs edge higher as technology shares stabilize",
-                "url": "local-demo://market-etfs",
-                "tickers": ["SPY", "QQQ", "MSFT"],
-            }
-        ],
-        price_context={"source": "debug-sample"},
+        recent_news=[],
+        price_context={"SPY": {"source": "demo", "price": 100, "as_of": None, "stale": False}},
     )
     return {
         "provider": result.provider,

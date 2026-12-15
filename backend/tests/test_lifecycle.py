@@ -1,6 +1,6 @@
 """Isolated, simulated paper-broker accounting and safety regressions."""
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 from unittest.mock import patch
 import httpx
@@ -8,6 +8,7 @@ from sqlalchemy import select, func
 from app.db.init_db import create_database_schema
 from app.db.session import SessionLocal
 from app.models.order import Order, QueuedTrade, Trade
+from app.models.daily_report import DailyReport
 from app.models.portfolio import Position
 from app.models.user import User
 from app.schemas.portfolio import PortfolioCreate, PortfolioRuleUpdate
@@ -16,6 +17,7 @@ from app.services.portfolio_service import portfolio_service
 from app.services.trade_service import trade_service
 from app.services.broker_service import BrokerOrderResult, AlpacaPaperBrokerService
 from app.services.benchmark_service import benchmark_service
+from app.services.report_service import report_service
 
 
 class PaperLifecycleTests(unittest.TestCase):
@@ -202,3 +204,35 @@ class PaperLifecycleTests(unittest.TestCase):
             self.assertEqual(second.provenance["portfolio_return_pct"], 0)
             quote["stale"] = True
             self.assertEqual(benchmark_service.refresh_for_portfolio(self.db, self.portfolio), [])
+
+    def test_report_marks_fresh_quotes_and_compares_verified_days(self):
+        self.portfolio.cash_balance = 9900
+        self.db.add(Position(portfolio_id=self.portfolio.id, ticker="SPY", quantity=1,
+                             average_cost=100, market_price=100, market_value=100))
+        self.db.add(DailyReport(portfolio_id=self.portfolio.id, report_date=date.today() - timedelta(days=1),
+                                summary={"market_valuation": {"value": 10000, "source": "alpaca"}}))
+        self.db.commit()
+        self.db.expire_all()
+        quote = {"source": "alpaca", "price": 110, "as_of": datetime.now(timezone.utc).isoformat(), "stale": False}
+        with patch("app.services.report_service.broker_service.is_configured", return_value=True), \
+             patch("app.services.report_service.broker_service.price_snapshot", return_value=quote), \
+             patch("app.services.report_service.benchmark_service.refresh_for_portfolio", return_value=[]):
+            report = report_service.generate_daily_report(self.db, self.portfolio.id)
+        self.assertEqual(report.summary["current_portfolio_value"], 10000)
+        self.assertEqual(report.summary["market_valuation"]["value"], 10010)
+        self.assertEqual(report.summary["market_valuation"]["source"], "alpaca")
+        self.assertAlmostEqual(report.summary["daily_return_pct"], 0.1)
+
+    def test_report_refuses_stale_quote_instead_of_fabricating_return(self):
+        self.db.add(Position(portfolio_id=self.portfolio.id, ticker="SPY", quantity=1,
+                             average_cost=100, market_price=100, market_value=100))
+        self.db.commit()
+        self.db.expire_all()
+        quote = {"source": "alpaca", "price": 110, "as_of": datetime.now(timezone.utc).isoformat(), "stale": True}
+        with patch("app.services.report_service.broker_service.is_configured", return_value=True), \
+             patch("app.services.report_service.broker_service.price_snapshot", return_value=quote), \
+             patch("app.services.report_service.benchmark_service.refresh_for_portfolio", return_value=[]):
+            report = report_service.generate_daily_report(self.db, self.portfolio.id)
+        self.assertIsNone(report.summary["market_valuation"]["value"])
+        self.assertIsNone(report.summary["daily_return_pct"])
+        self.assertIsNone(report.summary["market_total_return_pct"])

@@ -49,7 +49,7 @@ export default async function PortfoliosPage() {
                         <strong>{money(portfolio.cash_balance)}</strong>
                       </div>
                       <div>
-                        <span>Current</span>
+                        <span>Book value</span>
                         <strong>{money(portfolio.current_value)}</strong>
                       </div>
                       <div>
@@ -57,7 +57,7 @@ export default async function PortfoliosPage() {
                         <strong className={(portfolio.daily_gain_loss ?? 0) > 0 ? "positiveText" : (portfolio.daily_gain_loss ?? 0) < 0 ? "negativeText" : ""}>{portfolio.daily_gain_loss == null ? "Unavailable" : money(portfolio.daily_gain_loss)}</strong>
                       </div>
                       <div>
-                        <span>Total return</span>
+                        <span>Book return</span>
                         <strong className={portfolio.total_return_pct > 0 ? "positiveText" : portfolio.total_return_pct < 0 ? "negativeText" : ""}>{pct(portfolio.total_return_pct)}</strong>
                       </div>
                     </div>

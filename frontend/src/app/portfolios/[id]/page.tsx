@@ -62,10 +62,10 @@ export default async function PortfolioDetailPage({ params }: { params: Promise<
 
       <div className="statGrid">
         <StatCard label="Initial" value={money(portfolio.initial_investment)} />
-        <StatCard label="Current value" value={money(portfolio.current_value)} />
+        <StatCard label="Book value (last fills)" value={money(portfolio.current_value)} />
         <StatCard label="Available cash" value={money(portfolio.cash_balance)} />
         <StatCard label="Daily gain/loss" value={portfolio.daily_gain_loss == null ? "Unavailable" : money(portfolio.daily_gain_loss)} tone={(portfolio.daily_gain_loss ?? 0) > 0 ? "positive" : (portfolio.daily_gain_loss ?? 0) < 0 ? "negative" : "neutral"} />
-        <StatCard label="Total return" value={pct(portfolio.total_return_pct)} tone={portfolio.total_return_pct > 0 ? "positive" : portfolio.total_return_pct < 0 ? "negative" : "neutral"} />
+        <StatCard label="Book return" value={pct(portfolio.total_return_pct)} tone={portfolio.total_return_pct > 0 ? "positive" : portfolio.total_return_pct < 0 ? "negative" : "neutral"} />
       </div>
 
       <div id="recommendations" className="anchorTarget"><SectionCard title="AI recommendation to paper order" subtitle="Review the research, then explicitly confirm any proposed trade">
@@ -73,14 +73,14 @@ export default async function PortfolioDetailPage({ params }: { params: Promise<
       </SectionCard></div>
 
       <div className="dashboardGrid">
-        <SectionCard title="Current holdings" subtitle="Paper positions only">
+        <SectionCard title="Current holdings" subtitle="Paper positions at last recorded marks; not live quotes">
           {portfolio.positions.length ? (
             <div className="tableLike">
               <div className="tableHeader">
                 <span>Ticker</span>
                 <span>Quantity</span>
-                <span>Market value</span>
-                <span>P/L</span>
+                <span>Recorded value</span>
+                <span>Book P/L</span>
                 <span>Sector</span>
               </div>
               {portfolio.positions.map((position) => (
@@ -98,7 +98,7 @@ export default async function PortfolioDetailPage({ params }: { params: Promise<
           )}
         </SectionCard>
 
-        <SectionCard title="Allocation" subtitle="Based on current holdings">
+        <SectionCard title="Allocation" subtitle="Based on recorded position marks">
           {portfolio.positions.length ? (
             <div className="allocationList">
               {portfolio.positions.map((position) => (

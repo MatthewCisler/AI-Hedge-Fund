@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 import httpx
@@ -91,6 +92,47 @@ class OllamaAIServiceTests(unittest.TestCase):
         result = self.service.analyze(**self.context)
         self.assertEqual(result.failure_category, "schema_validation")
 
+    @patch("app.services.ai_service.httpx.post")
+    def test_multiple_model_suggestions_are_rejected(self, post) -> None:
+        suggestion = self.service._load_json(self.valid_envelope()["message"]["content"])["suggestions"][0]
+        post.return_value = response(200, {"message": {"content": json.dumps({"suggestions": [suggestion, suggestion]})}})
+        result = self.service.analyze(**self.context)
+        self.assertEqual(result.failure_category, "schema_validation")
+
+    @patch("app.services.ai_service.httpx.post")
+    def test_unsupplied_news_url_is_rejected(self, post) -> None:
+        suggestion = self.service._load_json(self.valid_envelope()["message"]["content"])["suggestions"][0]
+        suggestion["news_urls"] = ["https://example.com/invented"]
+        post.return_value = response(200, {"message": {"content": json.dumps({"suggestions": [suggestion]})}})
+        self.assertEqual(self.service.analyze(**self.context).failure_category, "schema_validation")
+
+    @patch("app.services.ai_service.httpx.post")
+    def test_demo_price_without_relevant_news_cannot_support_buy(self, post) -> None:
+        suggestion = self.service._load_json(self.valid_envelope()["message"]["content"])["suggestions"][0]
+        suggestion["news_urls"] = []
+        post.return_value = response(200, {"message": {"content": json.dumps({"suggestions": [suggestion]})}})
+        context = {**self.context, "recent_news": [], "price_context": {"SPY": {"source": "demo", "price": 100}}}
+        result = self.service.analyze(**context)
+        self.assertEqual((result.provider, result.failure_category), ("deterministic_fallback", "schema_validation"))
+
+    @patch("app.services.ai_service.httpx.post")
+    def test_hold_with_order_quantity_is_rejected(self, post) -> None:
+        suggestion = self.service._load_json(self.valid_envelope()["message"]["content"])["suggestions"][0]
+        suggestion.update(action_suggestion="hold", quantity=1)
+        post.return_value = response(200, {"message": {"content": json.dumps({"suggestions": [suggestion]})}})
+        self.assertEqual(self.service.analyze(**self.context).failure_category, "schema_validation")
+
+    def test_prompt_is_bounded_to_relevant_evidence(self) -> None:
+        context = {**self.context,
+                   "recent_news": [{"headline": "SPY news", "url": "https://example.com/spy", "tickers": ["SPY"]}]
+                   + [{"headline": "Unrelated " + "x" * 1000, "url": "https://example.com/noise", "tickers": ["XYZ"]}] * 20,
+                   "price_context": {"SPY": {"source": "demo", "price": 100}, "XYZ": {"source": "demo", "price": 200}}}
+        prompt = self.service._build_prompt(**context)
+        self.assertLess(len(prompt), 1400)
+        self.assertIn("https://example.com/spy", prompt)
+        self.assertNotIn("https://example.com/noise", prompt)
+        self.assertNotIn('"XYZ"', prompt)
+
 
 class AIDecisionPersistenceTests(unittest.TestCase):
     @classmethod
@@ -125,6 +167,13 @@ class AIDecisionPersistenceTests(unittest.TestCase):
             self.assertEqual(first[0].id, second[0].id)
             self.assertEqual(db.scalar(select(func.count(Order.id))) or 0, orders_before)
             self.assertEqual(first[0].rules_result["status"], "non_actionable_fallback")
+            with (
+                patch("app.services.ai_decision_service.ai_service.analyze", return_value=replace(fallback, failure_category="schema_validation")),
+                patch("app.services.ai_decision_service.news_service.ingest_latest", return_value=[]),
+            ):
+                latest = ai_decision_service.run_analysis(db, 1)
+            self.assertEqual(latest[0].id, first[0].id)
+            self.assertEqual(latest[0].failure_category, "schema_validation")
 
     def test_ollama_persistence_is_advisory_and_user_isolated(self) -> None:
         analysis = AIAnalysisResult(
